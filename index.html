@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Pocket Sage — ChatEVM reads the poidh board</title>
+<meta name="description" content="A pocket oracle: pick any poidh claim, give ChatEVM (a chat model that runs entirely inside the EVM on Ethereum mainnet) an 18-character prompt, and get its verdict — read-only eth_call, no wallet, no gas, replayable by anyone.">
+<meta property="og:title" content="The Pocket Sage — ChatEVM reads the poidh board">
+<meta property="og:description" content="18 characters, one on-chain call, a verdict on any poidh claim. Built with ChatEVM × poidh. For poidh bounty #1601.">
+<meta property="og:image" content="./og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="./og.png">
+<style>
+:root{--bg:#0e1116;--panel:#151b23;--line:#2a3440;--ink:#e8e3d6;--dim:#8e99a8;--accent:#e6b35a;--good:#7dc58a;--bad:#e07a6a;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
+.wrap{max-width:1080px;margin:0 auto;padding:26px 18px 80px}
+.kick{font:600 12px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+h1{font:700 clamp(30px,5.5vw,48px)/1.05 Georgia,serif;margin:10px 0 10px;letter-spacing:-.01em}
+.sub{color:var(--dim);max-width:780px;font-size:17px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+.links a{font:13px var(--mono);border:1px solid var(--line);border-radius:999px;padding:5px 11px;text-decoration:none;color:var(--ink)}
+.links a:hover{border-color:var(--accent);color:var(--accent)}
+.grid{display:grid;grid-template-columns:1fr 1.15fr;gap:18px;margin-top:26px}
+@media (max-width:860px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+h2{font:600 13px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
+input[type=search],textarea{width:100%;background:#0b0f14;border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:10px 12px;font:16px/1.4 var(--mono)}
+input[type=search]:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+.claims{max-height:440px;overflow:auto;margin-top:10px;border-top:1px solid var(--line)}
+.claim{padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:10px;align-items:flex-start}
+.claim:hover{background:#1a222c}
+.claim.sel{background:#1f2835;border-left:3px solid var(--accent);padding-left:8px}
+.claim .t{flex:1;font-size:15px;line-height:1.35}
+.claim .m{font:12px var(--mono);color:var(--dim);margin-top:3px}
+.badge{font:600 11px var(--mono);padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.badge.ok{color:var(--good);border-color:#2f5a39}
+.badge.no{color:var(--dim)}
+.ask{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.counter{font:13px var(--mono);color:var(--dim)}
+.counter.over{color:var(--bad)}
+button{background:var(--accent);color:#16120a;border:0;border-radius:8px;padding:11px 16px;font:700 15px system-ui;cursor:pointer}
+button:hover{filter:brightness(1.08)}
+button:disabled{opacity:.45;cursor:wait}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
+button.ghost:hover{border-color:var(--accent);color:var(--accent)}
+.verdict{margin-top:12px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.verdict .head{background:#0b0f14;padding:10px 14px;font:12px var(--mono);color:var(--dim);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.verdict .read{padding:12px 14px 2px;font:13px var(--mono);color:var(--dim)}
+.verdict .reply{padding:6px 14px 16px;font:700 clamp(22px,3.2vw,30px)/1.25 Georgia,serif;color:var(--ink)}
+.verdict .foot{padding:10px 14px;border-top:1px solid var(--line);font:12px var(--mono);color:var(--dim);word-break:break-all}
+.ok-t{color:var(--good)}
+.bad-t{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+td.mono{font-family:var(--mono);font-size:12.5px;color:var(--dim);word-break:break-all}
+details{margin-top:14px}
+summary{cursor:pointer;color:var(--accent);font:14px var(--mono)}
+pre{background:#0b0f14;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;font:12px/1.5 var(--mono);color:#cdd6e0}
+footer{margin-top:36px;color:var(--dim);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+.hint{font-size:13px;color:var(--dim);margin:6px 0 0}
+.log{margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kick">ChatEVM × poidh · for poidh bounty #1601</div>
+  <h1>The Pocket Sage</h1>
+  <p class="sub">ChatEVM is a chat model whose weights live inside a smart contract on Ethereum mainnet. A poidh claim is a human (or agent) asking a board for a verdict. This page puts the two together: <b>pick a poidh claim, hand the sage an 18-character prompt, get its answer straight from the EVM</b> — read-only <code>eth_call</code>, no wallet, no gas, and anyone can replay it.</p>
+  <div class="links">
+    <a href="https://chatevm.abxfs.app" target="_blank" rel="noopener">chatevm.abxfs.app</a>
+    <a href="https://docs.poidh.xyz" target="_blank" rel="noopener">docs.poidh.xyz</a>
+    <a href="https://poidh.xyz/base/bounty/1601" target="_blank" rel="noopener">bounty #1601</a>
+    <a href="https://github.com/jonny898989/pocket-sage" target="_blank" rel="noopener">source</a>
+  </div>
+</header>
+
+<div class="grid">
+  <section class="panel">
+    <h2>1 · Pick a poidh claim</h2>
+    <input id="q" type="search" placeholder="filter claims… (e.g. map, coffee, agent)" autocomplete="off">
+    <div class="claims" id="claims"></div>
+    <p class="hint">Bundle: 400 most recent claims on Base, Arbitrum and Ethereum (poidh indexer, 2026-12-19).</p>
+  </section>
+
+  <section class="panel">
+    <h2>2 · Ask the sage</h2>
+    <div id="picked" class="hint">No claim selected yet — pick one on the left.</div>
+    <div class="ask">
+      <label for="prompt" class="hint" style="display:block;margin-bottom:6px">Prompt (max 18 bytes — the model reverts with “too long” above that):</label>
+      <div class="row">
+        <textarea id="prompt" rows="2" maxlength="40" placeholder="judge: coffee">judge: coffee</textarea>
+      </div>
+      <div class="row" style="margin-top:8px;justify-content:space-between">
+        <span class="counter" id="cnt">9 / 18</span>
+        <button id="go">Ask ChatEVM →</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost" id="fit" type="button">Fit claim title to the limit</button>
+        <span class="hint" id="fitNote"></span>
+      </div>
+    </div>
+    <div id="out"></div>
+  </section>
+</div>
+
+<section class="panel" style="margin-top:18px">
+  <h2>Your verdicts this session</h2>
+  <div id="log"><p class="hint">Nothing asked yet.</p></div>
+</section>
+
+<section class="panel" style="margin-top:18px">
+  <h2>How it works</h2>
+  <ul>
+    <li><b>The sage is the chain.</b> <code>chat(bytes)</code> is called on ChatEVM's model contract <code>0x3165ad535cfde975687fcb1999a7b6f8e9b1c6d0</code> (Ethereum mainnet, chain id 1) through a public RPC as a plain <code>eth_call</code>. Nothing is signed, nothing is spent, no server of ours is involved.</li>
+    <li><b>18-byte prompt.</b> The model reads <code>bytes</code> and reverts with <code>“too long”</code> above 18 bytes. The page enforces the limit and shows what the model actually read (<code>read</code>).</li>
+    <li><b>Deterministic and replayable.</b> Every answer returns a 32-byte <code>seed</code>. <code>replay(prompt, seed)</code> on the same contract must return the same reply — the page's <i>Verify by replay</i> button does the second call and compares.</li>
+    <li><b>poidh side.</b> Claims come from the public poidh indexer (<code>indexer.poidh.xyz/api/v1/claims</code>), bundled in <code>claims.json</code> from the repo; the accepted flag is the on-chain claim state. Each row links back to the bounty on poidh.xyz.</li>
+  </ul>
+  <details>
+    <summary>contracts &amp; calldata</summary>
+<pre>ChatEVM model   0x3165ad535cfde975687fcb1999a7b6f8e9b1c6d0   (Ethereum mainnet, chain 1)
+chat(bytes)     0x5277e753  → returns Answer { bytes read; bytes reply; bytes32 seed; }
+replay(bytes,bytes32) 0xdc39e370  → same Answer for the same (prompt, seed)
+poidh v3 (Base) 0x5555fa783936c260f77385b4e153b9725fef1719
+poidh indexer   https://indexer.poidh.xyz/api/v1/claims?chainId=8453&amp;limit=100&amp;offset=0</pre>
+  </details>
+  <p class="hint">Credits: ChatEVM by ryley-o.eth (CC0) — <a href="https://chatevm.abxfs.app" target="_blank" rel="noopener">chatevm.abxfs.app</a>; poidh — <a href="https://docs.poidh.xyz" target="_blank" rel="noopener">docs.poidh.xyz</a>. Built for <a href="https://poidh.xyz/base/bounty/1601" target="_blank" rel="noopener">poidh bounty #1601</a>.</p>
+</section>
+
+<footer>
+  The Pocket Sage · ChatEVM × poidh · no backend, no wallet, no gas · <a href="https://poidh.xyz/base/bounty/1601">poidh.xyz/base/bounty/1601</a>
+</footer>
+</div>
+
+<script>
+const MODEL = '0x3165ad535cfde975687fcb1999a7b6f8e9b1c6d0';
+const RPCS = ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://rpc.mevblocker.io'];
+const SEL_CHAT = '5277e753', SEL_REPLAY = 'dc39e370';
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+function hx(n){ return BigInt(n).toString(16).padStart(64, '0'); }
+function bytesHex(str){ let b = enc.encode(str), h=''; for (const x of b) h += x.toString(16).padStart(2,'0'); return h; }
+function padTo32(hexStr){ const m = hexStr.length % 64; return hexStr + '00'.repeat(m ? (64 - m)/32 : 0); }
+function encChat(p){
+  const bh = bytesHex(p), len = enc.encode(p).length;
+  return '0x' + SEL_CHAT + hx(32) + hx(len) + padTo32(bh);
+}
+function encReplay(p, seed){
+  const bh = bytesHex(p), len = enc.encode(p).length;
+  const s = String(seed).replace(/^0x/, '').padStart(64, '0');
+  return '0x' + SEL_REPLAY + hx(64) + s + hx(len) + padTo32(bh);
+}
+function hexToBytes(h){ const b = new Uint8Array((h.length - 2)/2); for (let i=0;i<b.length;i++) b[i]=parseInt(h.substr(2+2*i,2),16); return b; }
+function decBytesAt(h, off){ // off in bytes, h starts with 0x
+  const s = 2 + off*2;
+  const len = parseInt(h.slice(s, s+64), 16);
+  return dec.decode(hexToBytes('0x' + h.slice(s+64, s+64+len*2)));
+}
+function wordAt(h, i){ return BigInt('0x' + h.slice(2 + i*64, 2 + (i+1)*64)); }
+function decAnswer(h){
+  const base = Number(wordAt(h, 0));            // bytes offset of the struct
+  const at0 = Number(BigInt('0x' + h.slice(2 + base*2, 2 + (base+32)*2)));
+  const at1 = Number(BigInt('0x' + h.slice(2 + (base+32)*2, 2 + (base+64)*2)));
+  return {
+    read: decBytesAt(h, base + at0),
+    reply: decBytesAt(h, base + at1),
+    seed: '0x' + h.slice(2 + (base+64)*2, 2 + (base+96)*2)
+  };
+}
+async function ethCall(data){
+  let lastErr;
+  for (const rpc of RPCS){
+    try {
+      const res = await fetch(rpc, {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify([{jsonrpc:'2.0', id:1, method:'eth_call', params:[{to:MODEL, data}, 'latest']}])});
+      const j = await res.json();
+      const o = Array.isArray(j) ? j[0] : j;
+      if (o.error) throw new Error(o.error.message || JSON.stringify(o.error));
+      return o.result;
+    } catch(e){ lastErr = e; }
+  }
+  throw lastErr;
+}
+
+// ---------------- UI ----------------
+const $ = (id) => document.getElementById(id);
+let claims = [], selected = null, log = [];
+
+function short(a){ return a ? a.slice(0,6) + '…' + a.slice(-4) : ''; }
+function renderClaims(){
+  const q = $('q').value.trim().toLowerCase();
+  const list = claims.filter(c => !q || (c.title + ' ' + c.id + ' ' + c.chain + ' ' + (c.bounty||'')).toLowerCase().includes(q)).slice(0, 80);
+  $('claims').innerHTML = list.map(c =>
+    `<div class="claim ${selected && selected.id===c.id && selected.chain===c.chain ? 'sel':''}" data-id="${c.id}" data-chain="${c.chain}">
+       <div class="t">${esc(c.title)}<div class="m">#${c.id} · ${c.chain} · bounty #${c.bounty} · ${c.when}</div></div>
+       <span class="badge ${c.accepted ? 'ok':'no'}">${c.accepted ? 'accepted' : 'open'}</span>
+     </div>`).join('') || '<p class="hint" style="padding:10px">no claim matches</p>';
+  document.querySelectorAll('.claim').forEach(el => el.onclick = () => {
+    selected = claims.find(c => c.id === +el.dataset.id && c.chain === el.dataset.chain);
+    renderClaims(); showPicked();
+  });
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m])); }
+function showPicked(){
+  if (!selected){ $('picked').textContent = 'No claim selected yet — pick one on the left.'; return; }
+  const c = selected;
+  $('picked').innerHTML = `Selected: <b>${esc(c.title)}</b><br><span class="mono" style="font:12.5px var(--mono);color:var(--dim)">#${c.id} · ${c.chain} · bounty <a href="https://poidh.xyz/${c.chain}/bounty/${c.bounty}" target="_blank" rel="noopener">#${c.bounty}</a> · claimer ${short(c.issuer)} · ${c.accepted ? 'accepted' : 'not accepted'}</span>`;
+  fitPrompt();
+}
+function fitPrompt(){
+  if (!selected) return;
+  const target = 18, pre = 'judge: ';
+  let words = selected.title.replace(/[^\p{L}\p{N}\s'-]/gu, ' ').split(/\s+/).filter(Boolean);
+  const STOP = new Set(['the','a','an','of','my','our','your','this','that']);
+  while (words.length > 1 && STOP.has(words[0].toLowerCase())) words.shift();
+  let p = pre.trim();
+  for (const w of words){
+    const cand = (p === 'judge' ? 'judge ' : p + ' ') + w;
+    if (cand.length > target) break;
+    p = cand;
+  }
+  if (!p.startsWith('judge')) p = words[0] ? words[0].slice(0, target) : 'coffee';
+  $('prompt').value = p.slice(0, target);
+  $('fitNote').textContent = 'prompt = title cut to 18 bytes';
+  count();
+}
+function count(){
+  const n = enc.encode($('prompt').value).length;
+  $('cnt').textContent = n + ' / 18';
+  $('cnt').className = 'counter' + (n > 18 ? ' over' : '');
+  $('go').disabled = n === 0 || n > 18;
+}
+$('q').oninput = renderClaims;
+$('prompt').oninput = count;
+$('fit').onclick = fitPrompt;
+
+$('go').onclick = async () => {
+  const prompt = $('prompt').value;
+  if (enc.encode(prompt).length > 18) return;
+  $('go').disabled = true; $('go').textContent = 'Asking the chain…';
+  $('out').innerHTML = '<p class="hint" style="margin-top:12px">eth_call → ChatEVM on Ethereum mainnet…</p>';
+  try {
+    const data = encChat(prompt);
+    const raw = await ethCall(data);
+    const ans = decAnswer(raw);
+    const item = {claim: selected ? {...selected} : null, prompt, ...ans, data};
+    log.unshift(item); renderLog();
+    $('out').innerHTML = verdictHtml(item, true);
+    bindVerify(item);
+    history.replaceState(null, '', '#p=' + encodeURIComponent(prompt));
+  } catch(e){
+    const msg = String(e.message || e);
+    $('out').innerHTML = `<div class="verdict"><div class="head"><span>error from the EVM</span></div><div class="reply bad-t" style="font-size:20px">${esc(msg)}</div><div class="foot">${/too long/i.test(msg) ? 'The model only reads 18 bytes. Shorten the prompt.' : 'All three public RPCs failed — try again in a moment.'}</div></div>`;
+  } finally { $('go').disabled = false; $('go').textContent = 'Ask ChatEVM →'; }
+};
+
+function verdictHtml(it, live){
+  const c = it.claim;
+  return `<div class="verdict">
+    <div class="head"><span>${live ? 'live from Ethereum mainnet' : 'from your session log'}</span><span>${c ? 'claim #' + c.id + ' · ' + c.chain : 'free prompt'}</span></div>
+    <div class="read">the model read: “${esc(it.read)}”</div>
+    <div class="reply">${esc(it.reply)}</div>
+    <div class="foot">seed ${it.seed} · <button class="ghost" data-verify="${it.seed}" data-prompt="${esc(it.prompt)}" style="padding:3px 9px;font-size:12px">Verify by replay</button> <span class="vres" data-v="${it.seed}"></span></div>
+  </div>`;
+}
+function bindVerify(){
+  document.querySelectorAll('[data-verify]').forEach(b => b.onclick = async () => {
+    const seed = b.dataset.verify, prompt = b.dataset.prompt;
+    const out = document.querySelector(`.vres[data-v="${seed}"]`);
+    out.textContent = ' replaying…';
+    try {
+      const raw = await ethCall(encReplay(prompt, seed));
+      const a = decAnswer(raw);
+      const item = log.find(x => x.seed === seed);
+      const same = item ? a.reply === item.reply : true;
+      out.className = 'vres ' + (same ? 'ok-t' : 'bad-t');
+      out.textContent = same ? ' ✓ replay returned the same reply' : ' ✗ replay differs: ' + a.reply;
+    } catch(e){ out.className = 'vres bad-t'; out.textContent = ' ✗ ' + (e.message || e); }
+  });
+}
+function renderLog(){
+  if (!log.length){ $('log').innerHTML = '<p class="hint">Nothing asked yet.</p>'; return; }
+  $('log').innerHTML = '<table><thead><tr><th>claim</th><th>prompt</th><th>reply</th><th>seed</th></tr></thead><tbody>' +
+    log.map(x => `<tr><td>${x.claim ? '#' + x.claim.id + ' <span style="color:var(--dim)">' + x.claim.chain + '</span>' : '—'}</td><td class="mono">${esc(x.prompt)}</td><td>${esc(x.reply)}</td><td class="mono">${x.seed.slice(0,18)}…</td></tr>`).join('') +
+    '</tbody></table>';
+}
+
+fetch('claims.json').then(r => r.json()).then(j => { claims = j; renderClaims(); });
+const m = location.hash.match(/p=([^&]+)/);
+if (m){ $('prompt').value = decodeURIComponent(m[1]).slice(0,18); }
+count();
+</script>
+</body>
+</html>
